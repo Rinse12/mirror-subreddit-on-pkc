@@ -138,6 +138,13 @@ function dryRunPublisher(mirror: MirrorConfig): Publisher {
 export const commentUrl = (clientUrl: string, communityAddress: string, cid: string) =>
     `${clientUrl.replace(/\/$/, "")}/#/p/${communityAddress}/c/${cid}`;
 
+// Brings a community's sort data file up to date and copies it to the node. Copied also when nothing changed: an
+// earlier push may have failed
+async function deliverSortData(db: StateDb, key: string, writer: SortDataWriter, nodeFiles: NodeFiles, address: string): Promise<void> {
+    await writer.write(sortDataOf(db, key));
+    await nodeFiles.pushSortData(writer.file, address);
+}
+
 async function pkcPublisher(pkc: PkcInstance, db: StateDb, nodeFiles: NodeFiles, config: Config, mirror: MirrorConfig): Promise<Publisher> {
     const signer = await loadSigner(pkc, mirror.signerPath);
     const address = await ensureCommunity(pkc, {
@@ -146,6 +153,8 @@ async function pkcPublisher(pkc: PkcInstance, db: StateDb, nodeFiles: NodeFiles,
         botAddress: signer.address,
         sortsDir: nodeFiles.sortsDir,
         sortDataFile: nodeFiles.sortDataFile,
+        deliverSortData: (address) =>
+            deliverSortData(db, mirror.name, new SortDataWriter(sortDataPath(config.dataDir, address)), nodeFiles, address),
         hotSort: mirror.hotSort,
         replySort: mirror.replySort,
         publish: mirror.publish
@@ -202,11 +211,7 @@ export function tasksOf(mirror: Mirror, mirrorConfig: MirrorConfig, db: StateDb,
         tasks.push({
             name: "sort data",
             everyMs: 5 * MINUTE,
-            run: async () => {
-                await writer.write(sortDataOf(db, mirror.key));
-                // Also when nothing changed: an earlier push may have failed
-                await nodeFiles.pushSortData(writer.file, address);
-            }
+            run: () => deliverSortData(db, mirror.key, writer, nodeFiles, address)
         });
     }
     return tasks;

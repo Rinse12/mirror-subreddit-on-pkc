@@ -296,6 +296,8 @@ export async function ensureCommunity(
         botAddress: string;
         sortsDir: string;
         sortDataFile: (address: string) => string;
+        // Puts the sort data in place on the node, called before the settings are pointed at it
+        deliverSortData: (address: string) => Promise<void>;
         hotSort: HotSort;
         replySort: ReplySort;
         publish: PublishMode;
@@ -338,6 +340,8 @@ export async function ensureCommunity(
     );
     if (edit) {
         const { reasons, ...changes } = edit;
+        // First, so the pages are never rebuilt from a file that isn't there yet: a failure here leaves the settings alone
+        await options.deliverSortData(local.address);
         await local.edit(changes);
         console.log(`updated ${reasons.join(" and ")} of ${local.address}`);
     }

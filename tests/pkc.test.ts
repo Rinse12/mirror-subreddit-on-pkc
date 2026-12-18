@@ -1,7 +1,15 @@
 import { optionInputs as flairOptionInputs } from "@pkcprotocol/flair-page-sort";
 import { describe, expect, it } from "vitest";
 import { REMOVAL_FLAIRS } from "../src/content.js";
-import { communityDescription, communityEdit, hostedAddresses, pageSettings, publishAndWait, PublishRejected } from "../src/pkc.js";
+import {
+    communityDescription,
+    communityEdit,
+    ensureCommunity,
+    hostedAddresses,
+    pageSettings,
+    publishAndWait,
+    PublishRejected
+} from "../src/pkc.js";
 
 const BOT = "12D3KooWBot";
 const FILE = "/srv/mirror/data/sort-data/c.jsonl";
@@ -137,6 +145,49 @@ describe("pageSettings on a remote node", () => {
             "/root/subreddit-mirror/sorts/mirrored-reddit-best.js",
             "/root/subreddit-mirror/sorts/flair-page-sort/index.js"
         ]);
+    });
+});
+
+describe("ensureCommunity", () => {
+    const ensure = async (deliver: () => Promise<void>) => {
+        const calls: string[] = [];
+        const community = {
+            address: "12D3KooWMirror",
+            settings: { challenges: [question] },
+            on: () => {},
+            edit: async () => void calls.push("edit"),
+            start: async () => void calls.push("start")
+        };
+        const pkc = { communities: [community.address], createCommunity: async () => community };
+        const done = ensureCommunity(pkc as never, {
+            address: community.address,
+            subreddit: "x",
+            botAddress: BOT,
+            sortsDir: "/sorts",
+            sortDataFile: () => FILE,
+            deliverSortData: async (address) => {
+                calls.push(`deliver ${address}`);
+                await deliver();
+            },
+            hotSort: "reddit-hot",
+            replySort: "reddit-best",
+            publish: "all"
+        });
+        return {
+            calls,
+            error: await done.then(
+                () => null,
+                (error: Error) => error.message
+            )
+        };
+    };
+
+    it("delivers the sort data before it points the settings at it, and leaves them alone when that fails", async () => {
+        expect(await ensure(async () => {})).toEqual({ calls: ["deliver 12D3KooWMirror", "edit", "start"], error: null });
+        expect(await ensure(() => Promise.reject(new Error("rsync failed")))).toEqual({
+            calls: ["deliver 12D3KooWMirror"],
+            error: "rsync failed"
+        });
     });
 });
 
