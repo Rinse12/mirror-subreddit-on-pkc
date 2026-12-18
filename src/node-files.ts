@@ -15,14 +15,15 @@ export interface NodeFiles {
     sortDataFile(communityAddress: string): string;
     // Copies the local sort files to sortsDir (a no-op when the node is this machine)
     pushSorts(): Promise<void>;
-    // Copies a sort data file written locally to its place on the node
+    // Copies a sort data file written locally to its place on the node. The copy replaces the one there, which readers
+    // can tell from a new file by its generation
     pushSortData(localFile: string, communityAddress: string): Promise<void>;
 }
 
 export function localNodeFiles(dataDir: string): NodeFiles {
     return {
         sortsDir: SORTS_DIR,
-        sortDataFile: (address) => path.join(dataDir, "sort-data", `${address}.json`),
+        sortDataFile: (address) => path.join(dataDir, "sort-data", `${address}.jsonl`),
         pushSorts: async () => {
             await fs.cp(FLAIR_SORT_DIST, path.join(SORTS_DIR, FLAIR_SORT_SUBDIR), { recursive: true });
         },
@@ -33,7 +34,7 @@ export function localNodeFiles(dataDir: string): NodeFiles {
 const SSH = "ssh -o BatchMode=yes -o ConnectTimeout=15";
 
 export function remoteNodeFiles(sshHost: string, nodeDir: string): NodeFiles {
-    const sortDataFile = (address: string) => path.posix.join(nodeDir, "sort-data", `${address}.json`);
+    const sortDataFile = (address: string) => path.posix.join(nodeDir, "sort-data", `${address}.jsonl`);
     return {
         sortsDir: path.posix.join(nodeDir, "sorts"),
         sortDataFile,

@@ -1,6 +1,7 @@
 import { mkdtempSync, writeFileSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import Logger from "@pkcprotocol/pkc-logger";
 import { validatePageSortFileFactory } from "@pkcprotocol/pkc-js/page-sorts";
 import { describe, expect, it } from "vitest";
 import hot from "../sorts/hot.js";
@@ -8,17 +9,20 @@ import mirroredRedditBest from "../sorts/mirrored-reddit-best.js";
 import mirroredRedditHot from "../sorts/mirrored-reddit-hot.js";
 import redditNew from "../sorts/new.js";
 import removedFirst from "../sorts/removed-first.js";
-import { redditHot } from "../sorts/sort-data.js";
+import { redditHot, sortData } from "../sorts/sort-data.js";
 import { REMOVAL_FLAIRS, statusFlair } from "../src/content.js";
-import flairPageSort, { FLAIRS_OPTION, validatePageSortSettings } from "@pkcprotocol/flair-page-sort";
+import { FLAIRS_OPTION, validatePageSortSettings } from "@pkcprotocol/flair-page-sort";
 
 const NOW = 1793296000;
+// What pkc-js passes every factory
+const LOG = Logger({ namespace: "test:page-sort" });
 const ALL = [hot, mirroredRedditHot, redditNew, removedFirst, mirroredRedditBest];
 
-// Each test gets its own file: sort-data.js caches one map per path
+// Each test gets its own file: the loader caches one map per path
 function sortDataFile(data: Record<string, unknown>) {
-    const file = path.join(mkdtempSync(path.join(os.tmpdir(), "sort-data-")), "c.json");
-    writeFileSync(file, JSON.stringify(data));
+    const file = path.join(mkdtempSync(path.join(os.tmpdir(), "sort-data-")), "c.jsonl");
+    const lines = [{ generation: "a" }, ...Object.entries(data)].map((line) => `${JSON.stringify(line)}\n`);
+    writeFileSync(file, lines.join(""));
     return file;
 }
 
@@ -35,14 +39,15 @@ const args = (cid: string, timestamp: number, votes = 0, flairs?: string[]) => (
 });
 
 const settings = (file: string, options: Record<string, string> = {}) => ({
-    pageSortSettings: { path: "x", options: { sortDataPath: file, nativeWeight: "1", ...options } }
+    pageSortSettings: { path: "x", options: { sortDataPath: file, nativeWeight: "1", ...options } },
+    log: LOG
 });
 
 describe("page sort files", () => {
     it("pass pkc-js's own validation", () => {
         const file = sortDataFile({});
         for (const factory of ALL) {
-            expect(() => validatePageSortFileFactory(factory as never, { name: "x" } as never)).not.toThrow();
+            expect(() => validatePageSortFileFactory(factory as never, { name: "x", log: LOG } as never)).not.toThrow();
             expect(() => factory(settings(file) as never).validatePageSortSettings!(settings(file) as never)).not.toThrow();
         }
     });
@@ -111,6 +116,16 @@ describe("removed-first", () => {
     });
 });
 
+describe("the sort data file", () => {
+    it("is read once for the mirror's own sorts and the flair filter's pages", async () => {
+        const file = sortDataFile({ QmA: { score: 1, createdUtc: NOW, status: "up" } });
+        const log = LOG as never;
+        // The modules the node loads: sorts/*.js, and the flair filter from the copy beside them
+        const fromFilter = await import("../sorts/flair-page-sort/index.js");
+        expect(sortData(file, log)).toBe(fromFilter.sortData(file, log));
+    });
+});
+
 describe("the flair filter pages", () => {
     it("are told every removal flair the mirror sets, and no other", () => {
         const removed = (["moderator", "automod_filtered", "reddit", "anti_evil_ops", "gone", "unknown"] as const).map(
@@ -122,7 +137,6 @@ describe("the flair filter pages", () => {
         // The package takes the list as its flairs option
         const options = { [FLAIRS_OPTION]: REMOVAL_FLAIRS.join(","), sortDataPath: sortDataFile({}) };
         expect(() => validatePageSortSettings({ pageSortSettings: { name: "x", options } })).not.toThrow();
-        expect(flairPageSort({ pageSortSettings: { name: "x", options: { ...options, sortName: "hot" } } }).sortName).toBe("hot");
     });
 });
 

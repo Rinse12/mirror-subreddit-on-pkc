@@ -1,9 +1,18 @@
+import { optionInputs as flairOptionInputs } from "@pkcprotocol/flair-page-sort";
 import { describe, expect, it } from "vitest";
 import { REMOVAL_FLAIRS } from "../src/content.js";
-import { communityDescription, communityEdit, hostedAddresses, pageSettings, publishAndWait, PublishRejected } from "../src/pkc.js";
+import {
+    communityDescription,
+    communityEdit,
+    ensureCommunity,
+    hostedAddresses,
+    pageSettings,
+    publishAndWait,
+    PublishRejected
+} from "../src/pkc.js";
 
 const BOT = "12D3KooWBot";
-const FILE = "/srv/mirror/data/sort-data/c.json";
+const FILE = "/srv/mirror/data/sort-data/c.jsonl";
 const question = { name: "question", options: { answer: "secret" } };
 
 type Entry = ReturnType<typeof pageSettings>["posts"][number];
@@ -15,7 +24,7 @@ const named = (entries: Entry[]) =>
         !isFile(e)
             ? [e.name, "built-in"]
             : e.path.endsWith("/flair-page-sort/index.js")
-              ? [`flair:${(e.options as Record<string, string>).sortName}`, e.preloaded]
+              ? [`flair:${(e as { sortName?: string }).sortName}`, e.preloaded]
               : [e.path.split("/").pop(), e.preloaded]
     );
 const FLAIRS = REMOVAL_FLAIRS.join(",");
@@ -70,15 +79,18 @@ describe("pageSettings", () => {
             ["flair:flaired", false]
         ]);
         // The flair filter pages match the mirror's removal flairs, in the package's own option names
-        expect(files(pages.posts)[1].options).toEqual({ sortDataPath: FILE, flairs: FLAIRS, sortName: "flaired", order: "flaired" });
+        expect(files(pages.posts)[1].options).toEqual({ sortDataPath: FILE, flairs: FLAIRS, order: "flaired" });
         expect(files(pages.replies)[1].options).toEqual({
             sortDataPath: FILE,
             flairs: FLAIRS,
-            sortName: "flaired",
             layout: "flat",
             order: "best",
             nativeWeight: "1"
         });
+        // pkc-js rejects an entry with an option its file doesn't declare, the whole edit with it
+        const declared = flairOptionInputs.map(({ option }) => option);
+        for (const entry of files([...pages.posts, ...pages.replies]).filter((e) => e.path.endsWith("/flair-page-sort/index.js")))
+            expect(declared).toEqual(expect.arrayContaining(Object.keys(entry.options)));
         expect(
             files([...pages.posts, ...pages.replies]).every(
                 (p) => p.privateOptions.includes("sortDataPath") && p.options.sortDataPath === FILE
@@ -96,8 +108,8 @@ describe("pageSettings", () => {
             ["removed-first.js", false],
             ["active", "built-in"]
         ]);
-        expect(files(pages.posts)[0].options).toEqual({ sortDataPath: FILE, flairs: FLAIRS, sortName: "hot", order: "hot" });
-        expect(files(pages.posts)[1].options).toEqual({ sortDataPath: FILE, flairs: FLAIRS, sortName: "flaired", order: "flaired" });
+        expect(files(pages.posts)[0].options).toEqual({ sortDataPath: FILE, flairs: FLAIRS, order: "hot" });
+        expect(files(pages.posts)[1].options).toEqual({ sortDataPath: FILE, flairs: FLAIRS, order: "flaired" });
         expect(communityEdit({ settings: { challenges: [] } }, BOT, FILE, undefined, "removed-only")?.settings?.pages).toEqual(pages);
     });
 
@@ -111,7 +123,6 @@ describe("pageSettings", () => {
         expect(files(pages.replies)[0].options).toEqual({
             sortDataPath: FILE,
             flairs: FLAIRS,
-            sortName: "flaired-tree",
             layout: "tree",
             order: "best",
             nativeWeight: "1"
@@ -125,7 +136,7 @@ describe("pageSettings", () => {
 
 describe("pageSettings on a remote node", () => {
     it("points every sort at the node's copy of the sort files", () => {
-        const pages = pageSettings("/root/subreddit-mirror/sort-data/c.json", "/root/subreddit-mirror/sorts");
+        const pages = pageSettings("/root/subreddit-mirror/sort-data/c.jsonl", "/root/subreddit-mirror/sorts");
         expect(files([...pages.posts, ...pages.replies]).map((p) => p.path)).toEqual([
             "/root/subreddit-mirror/sorts/hot.js",
             "/root/subreddit-mirror/sorts/flair-page-sort/index.js",
@@ -134,6 +145,49 @@ describe("pageSettings on a remote node", () => {
             "/root/subreddit-mirror/sorts/mirrored-reddit-best.js",
             "/root/subreddit-mirror/sorts/flair-page-sort/index.js"
         ]);
+    });
+});
+
+describe("ensureCommunity", () => {
+    const ensure = async (deliver: () => Promise<void>) => {
+        const calls: string[] = [];
+        const community = {
+            address: "12D3KooWMirror",
+            settings: { challenges: [question] },
+            on: () => {},
+            edit: async () => void calls.push("edit"),
+            start: async () => void calls.push("start")
+        };
+        const pkc = { communities: [community.address], createCommunity: async () => community };
+        const done = ensureCommunity(pkc as never, {
+            address: community.address,
+            subreddit: "x",
+            botAddress: BOT,
+            sortsDir: "/sorts",
+            sortDataFile: () => FILE,
+            deliverSortData: async (address) => {
+                calls.push(`deliver ${address}`);
+                await deliver();
+            },
+            hotSort: "reddit-hot",
+            replySort: "reddit-best",
+            publish: "all"
+        });
+        return {
+            calls,
+            error: await done.then(
+                () => null,
+                (error: Error) => error.message
+            )
+        };
+    };
+
+    it("delivers the sort data before it points the settings at it, and leaves them alone when that fails", async () => {
+        expect(await ensure(async () => {})).toEqual({ calls: ["deliver 12D3KooWMirror", "edit", "start"], error: null });
+        expect(await ensure(() => Promise.reject(new Error("rsync failed")))).toEqual({
+            calls: ["deliver 12D3KooWMirror"],
+            error: "rsync failed"
+        });
     });
 });
 

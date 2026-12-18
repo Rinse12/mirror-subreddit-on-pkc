@@ -86,7 +86,7 @@ describe("runBackground", () => {
 describe("tasksOf", () => {
     const nodeFiles: NodeFiles = {
         sortsDir: "/sorts",
-        sortDataFile: (address) => `/sort-data/${address}.json`,
+        sortDataFile: (address) => `/sort-data/${address}.jsonl`,
         pushSorts: async () => {},
         pushSortData: async () => {}
     };

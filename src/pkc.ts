@@ -163,8 +163,10 @@ export interface CommunityState {
 
 // One page of the flair filter (@pkcprotocol/flair-page-sort, listed once per page): the mirror's removal flairs, the wire
 // key, order and layout per page, the data file for the flaired and best orders
-const flairEntry = (sortsDir: string, sortDataFile: string, preloaded: boolean, page: Record<string, string>) => ({
+const flairEntry = (sortsDir: string, sortDataFile: string, preloaded: boolean, sortName: string, page: Record<string, string>) => ({
     path: path.posix.join(sortsDir, FLAIR_SORT_SUBDIR, "index.js"),
+    // pkc-js's own field, not an option: the package declares no such option, and pkc-js rejects undeclared ones
+    sortName,
     options: { sortDataPath: sortDataFile, flairs: REMOVAL_FLAIRS.join(","), ...page },
     privateOptions: ["sortDataPath"],
     preloaded
@@ -195,13 +197,13 @@ export function pageSettings(
     hotSort: HotSort = "reddit-hot",
     replySort: ReplySort = "reddit-best"
 ) {
-    const flaired = flairEntry(sortsDir, sortDataFile, false, { sortName: "flaired", order: "flaired" });
+    const flaired = flairEntry(sortsDir, sortDataFile, false, "flaired", { order: "flaired" });
     const weight = { nativeWeight: "1" };
     return {
         posts: [
             ...(hotSort === "removed-only"
                 ? [
-                      flairEntry(sortsDir, sortDataFile, true, { sortName: "hot", order: "hot" }),
+                      flairEntry(sortsDir, sortDataFile, true, "hot", { order: "hot" }),
                       flaired,
                       sortEntry(sortsDir, "mirrored-reddit-hot.js", sortDataFile, false, weight)
                   ]
@@ -213,10 +215,10 @@ export function pageSettings(
         ],
         replies: [
             ...(replySort === "removed-only"
-                ? [flairEntry(sortsDir, sortDataFile, true, { sortName: "flaired-tree", layout: "tree", order: "best", ...weight })]
+                ? [flairEntry(sortsDir, sortDataFile, true, "flaired-tree", { layout: "tree", order: "best", ...weight })]
                 : []),
             sortEntry(sortsDir, "mirrored-reddit-best.js", sortDataFile, replySort !== "removed-only", weight),
-            flairEntry(sortsDir, sortDataFile, false, { sortName: "flaired", layout: "flat", order: "best", ...weight })
+            flairEntry(sortsDir, sortDataFile, false, "flaired", { layout: "flat", order: "best", ...weight })
         ]
     };
 }
@@ -294,6 +296,8 @@ export async function ensureCommunity(
         botAddress: string;
         sortsDir: string;
         sortDataFile: (address: string) => string;
+        // Puts the sort data in place on the node, called before the settings are pointed at it
+        deliverSortData: (address: string) => Promise<void>;
         hotSort: HotSort;
         replySort: ReplySort;
         publish: PublishMode;
@@ -336,6 +340,8 @@ export async function ensureCommunity(
     );
     if (edit) {
         const { reasons, ...changes } = edit;
+        // First, so the pages are never rebuilt from a file that isn't there yet: a failure here leaves the settings alone
+        await options.deliverSortData(local.address);
         await local.edit(changes);
         console.log(`updated ${reasons.join(" and ")} of ${local.address}`);
     }

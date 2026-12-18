@@ -22,7 +22,7 @@ import {
     rpcLost
 } from "./pkc.js";
 import { localNodeFiles, type NodeFiles, remoteNodeFiles } from "./node-files.js";
-import { sortDataPath, writeSortData } from "./sort-data.js";
+import { sortDataOf, sortDataPath, SortDataWriter } from "./sort-data.js";
 import { openRpcTunnel } from "./tunnel.js";
 
 const MINUTE = 60_000;
@@ -138,6 +138,13 @@ function dryRunPublisher(mirror: MirrorConfig): Publisher {
 export const commentUrl = (clientUrl: string, communityAddress: string, cid: string) =>
     `${clientUrl.replace(/\/$/, "")}/#/p/${communityAddress}/c/${cid}`;
 
+// Brings a community's sort data file up to date and copies it to the node. Copied also when nothing changed: an
+// earlier push may have failed
+async function deliverSortData(db: StateDb, key: string, writer: SortDataWriter, nodeFiles: NodeFiles, address: string): Promise<void> {
+    await writer.write(sortDataOf(db, key));
+    await nodeFiles.pushSortData(writer.file, address);
+}
+
 async function pkcPublisher(pkc: PkcInstance, db: StateDb, nodeFiles: NodeFiles, config: Config, mirror: MirrorConfig): Promise<Publisher> {
     const signer = await loadSigner(pkc, mirror.signerPath);
     const address = await ensureCommunity(pkc, {
@@ -146,6 +153,8 @@ async function pkcPublisher(pkc: PkcInstance, db: StateDb, nodeFiles: NodeFiles,
         botAddress: signer.address,
         sortsDir: nodeFiles.sortsDir,
         sortDataFile: nodeFiles.sortDataFile,
+        deliverSortData: (address) =>
+            deliverSortData(db, mirror.name, new SortDataWriter(sortDataPath(config.dataDir, address)), nodeFiles, address),
         hotSort: mirror.hotSort,
         replySort: mirror.replySort,
         publish: mirror.publish
@@ -197,16 +206,14 @@ export function tasksOf(mirror: Mirror, mirrorConfig: MirrorConfig, db: StateDb,
     if (mirrorConfig.backfillSince)
         tasks.push({ name: "backfill", everyMs: TICK_MS, background: true, run: () => mirror.backfill(BACKFILL_BATCH) });
     const address = db.mirror(mirror.key).communityAddress;
-    if (address && !DRY_RUN)
+    if (address && !DRY_RUN) {
+        const writer = new SortDataWriter(sortDataPath(config.dataDir, address));
         tasks.push({
             name: "sort data",
             everyMs: 5 * MINUTE,
-            run: async () => {
-                const file = sortDataPath(config.dataDir, address);
-                await writeSortData(db, mirror.key, file);
-                await nodeFiles.pushSortData(file, address);
-            }
+            run: () => deliverSortData(db, mirror.key, writer, nodeFiles, address)
         });
+    }
     return tasks;
 }
 
