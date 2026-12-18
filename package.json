@@ -19,7 +19,7 @@
         "dry-run": "DRY_RUN=1 tsx src/daemon.ts"
     },
     "dependencies": {
-        "@pkcprotocol/flair-page-sort": "file:../flair-page-sort",
+        "@pkcprotocol/flair-page-sort": "0.2.0",
         "@pkcprotocol/pkc-js": "0.0.190",
         "better-sqlite3": "12.9.0",
         "cheerio": "1.2.0",
