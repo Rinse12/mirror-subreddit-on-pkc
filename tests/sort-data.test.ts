@@ -1,8 +1,9 @@
-import { appendFileSync, mkdtempSync, readFileSync, statSync, writeFileSync } from "node:fs";
+import { appendFileSync, mkdtempSync, readFileSync, rmSync, statSync, truncateSync, writeFileSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { resetSortData, sortData } from "@pkcprotocol/flair-page-sort";
-import { describe, expect, it } from "vitest";
+import { REFRESH_MS, resetSortData, sortData } from "@pkcprotocol/flair-page-sort";
+import Logger from "@pkcprotocol/pkc-logger";
+import { describe, expect, it, vi } from "vitest";
 import { type SortDataEntry, SortDataWriter } from "../src/sort-data.js";
 
 const entry = (score: number): SortDataEntry => ({ score, createdUtc: 1793296000, status: "up", removedBy: null, flairedAt: null });
@@ -54,6 +55,48 @@ describe("SortDataWriter", () => {
         expect(await new SortDataWriter(file).write(next)).toBe(1);
         expect(generation(file)).toBe(before);
         expect(read(file)).toEqual(next);
+    });
+
+    it("is read right by a node that saw the cut-off line before the restart", async () => {
+        vi.useFakeTimers({ toFake: ["setInterval", "clearInterval"] });
+        try {
+            const file = tempFile();
+            await new SortDataWriter(file).write(entries({ QmA: 1, QmB: 2 }));
+            resetSortData();
+            const node = sortData(file, Logger({ namespace: "test:page-sort" }));
+            appendFileSync(file, '["QmA",{"score":1');
+            await vi.advanceTimersByTimeAsync(REFRESH_MS);
+            await new Promise((resolve) => setTimeout(resolve, 50));
+            const next = entries({ QmA: 5, QmB: 2 });
+            await new SortDataWriter(file).write(next);
+            await vi.advanceTimersByTimeAsync(REFRESH_MS);
+            await vi.waitFor(() => expect(node.map).toEqual(next));
+        } finally {
+            vi.useRealTimers();
+        }
+    });
+
+    it.each([
+        ["deleted", (file: string) => rmSync(file)],
+        ["emptied", (file: string) => writeFileSync(file, "")],
+        ["cut short", (file: string) => truncateSync(file, 60)]
+    ])("restores a file that was %s under it, even when nothing changed", async (_, damage) => {
+        const writer = new SortDataWriter(tempFile());
+        const data = entries({ QmA: 1, QmB: 2 });
+        await writer.write(data);
+        damage(writer.file);
+        await writer.write(data);
+        expect(read(writer.file)).toEqual(data);
+    });
+
+    it("never mixes the entries of two writers of one file: the last one wins", async () => {
+        const file = tempFile();
+        const [one, two] = [new SortDataWriter(file), new SortDataWriter(file)];
+        await one.write(entries({ QmA: 1, QmB: 2 }));
+        await two.write(entries({ QmC: 3 }));
+        expect(read(file)).toEqual(entries({ QmC: 3 }));
+        await one.write(entries({ QmA: 10, QmB: 2 }));
+        expect(read(file)).toEqual(entries({ QmA: 10, QmB: 2 }));
     });
 
     it.each([

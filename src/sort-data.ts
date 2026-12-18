@@ -24,6 +24,17 @@ interface Written {
     lines: number;
 }
 
+// Tells the file from one that something else wrote, cut or removed since
+async function versionOf(file: string): Promise<string | null> {
+    try {
+        const { ino, mtimeMs, size } = await fs.stat(file);
+        return `${ino}:${mtimeMs}:${size}`;
+    } catch (error) {
+        if ((error as NodeJS.ErrnoException).code === "ENOENT") return null;
+        throw error;
+    }
+}
+
 const line = (cid: string, entry: string) => `[${JSON.stringify(cid)},${entry}]\n`;
 
 // The file as an earlier run left it, null when there is none or it can't be continued. A last line cut off by a
@@ -58,13 +69,15 @@ async function readWritten(file: string): Promise<Written | null> {
 // the replaced lines outnumber the live ones the file is written anew, atomically and under a new generation, which
 // tells the node to read all of it.
 export class SortDataWriter {
-    private written: Written | null | undefined;
+    private written: (Written & { version: string | null }) | undefined;
 
     constructor(readonly file: string) {}
 
     // Returns how many entries changed
     async write(data: ReadonlyMap<string, SortDataEntry>): Promise<number> {
-        const before = this.written === undefined ? await readWritten(this.file) : this.written;
+        // Only a file still as this writer left it is taken as known; any other is read again
+        const known = this.written && this.written.version === (await versionOf(this.file));
+        const before = known ? this.written : await readWritten(this.file);
         // Unknown until the write is through: after a failed one the file is read again
         this.written = undefined;
         const entries = new Map([...data].map(([cid, entry]) => [cid, JSON.stringify(entry)]));
@@ -72,14 +85,12 @@ export class SortDataWriter {
         for (const [cid, entry] of entries) if (before?.entries.get(cid) !== entry) changes.push(line(cid, entry));
         for (const cid of before?.entries.keys() ?? []) if (!entries.has(cid)) changes.push(line(cid, "null"));
 
-        const lines = (before?.lines ?? 0) + changes.length;
+        let lines = (before?.lines ?? 0) + changes.length;
         if (!before || (changes.length && lines > Math.max(MIN_COMPACT_LINES, 2 * entries.size))) {
             await this.rewrite(entries);
-            this.written = { entries, lines: entries.size };
-        } else {
-            if (changes.length) await fs.appendFile(this.file, changes.join(""));
-            this.written = { entries, lines };
-        }
+            lines = entries.size;
+        } else if (changes.length) await fs.appendFile(this.file, changes.join(""));
+        this.written = { entries, lines, version: await versionOf(this.file) };
         return changes.length;
     }
 
