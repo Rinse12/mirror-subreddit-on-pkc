@@ -10,7 +10,7 @@ import redditNew from "../sorts/new.js";
 import removedFirst from "../sorts/removed-first.js";
 import { redditHot } from "../sorts/sort-data.js";
 import { REMOVAL_FLAIRS, statusFlair } from "../src/content.js";
-import flairPageSort, { FLAIRS_OPTION, validatePageSortSettings } from "@pkcprotocol/flair-page-sort";
+import { FLAIRS_OPTION, validatePageSortSettings } from "@pkcprotocol/flair-page-sort";
 
 const NOW = 1793296000;
 const ALL = [hot, mirroredRedditHot, redditNew, removedFirst, mirroredRedditBest];
@@ -122,7 +122,6 @@ describe("the flair filter pages", () => {
         // The package takes the list as its flairs option
         const options = { [FLAIRS_OPTION]: REMOVAL_FLAIRS.join(","), sortDataPath: sortDataFile({}) };
         expect(() => validatePageSortSettings({ pageSortSettings: { name: "x", options } })).not.toThrow();
-        expect(flairPageSort({ pageSortSettings: { name: "x", options: { ...options, sortName: "hot" } } }).sortName).toBe("hot");
     });
 });
 

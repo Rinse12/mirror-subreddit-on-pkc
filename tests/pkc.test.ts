@@ -1,3 +1,4 @@
+import { optionInputs as flairOptionInputs } from "@pkcprotocol/flair-page-sort";
 import { describe, expect, it } from "vitest";
 import { REMOVAL_FLAIRS } from "../src/content.js";
 import { communityDescription, communityEdit, hostedAddresses, pageSettings, publishAndWait, PublishRejected } from "../src/pkc.js";
@@ -15,7 +16,7 @@ const named = (entries: Entry[]) =>
         !isFile(e)
             ? [e.name, "built-in"]
             : e.path.endsWith("/flair-page-sort/index.js")
-              ? [`flair:${(e.options as Record<string, string>).sortName}`, e.preloaded]
+              ? [`flair:${(e as { sortName?: string }).sortName}`, e.preloaded]
               : [e.path.split("/").pop(), e.preloaded]
     );
 const FLAIRS = REMOVAL_FLAIRS.join(",");
@@ -70,15 +71,18 @@ describe("pageSettings", () => {
             ["flair:flaired", false]
         ]);
         // The flair filter pages match the mirror's removal flairs, in the package's own option names
-        expect(files(pages.posts)[1].options).toEqual({ sortDataPath: FILE, flairs: FLAIRS, sortName: "flaired", order: "flaired" });
+        expect(files(pages.posts)[1].options).toEqual({ sortDataPath: FILE, flairs: FLAIRS, order: "flaired" });
         expect(files(pages.replies)[1].options).toEqual({
             sortDataPath: FILE,
             flairs: FLAIRS,
-            sortName: "flaired",
             layout: "flat",
             order: "best",
             nativeWeight: "1"
         });
+        // pkc-js rejects an entry with an option its file doesn't declare, the whole edit with it
+        const declared = flairOptionInputs.map(({ option }) => option);
+        for (const entry of files([...pages.posts, ...pages.replies]).filter((e) => e.path.endsWith("/flair-page-sort/index.js")))
+            expect(declared).toEqual(expect.arrayContaining(Object.keys(entry.options)));
         expect(
             files([...pages.posts, ...pages.replies]).every(
                 (p) => p.privateOptions.includes("sortDataPath") && p.options.sortDataPath === FILE
@@ -96,8 +100,8 @@ describe("pageSettings", () => {
             ["removed-first.js", false],
             ["active", "built-in"]
         ]);
-        expect(files(pages.posts)[0].options).toEqual({ sortDataPath: FILE, flairs: FLAIRS, sortName: "hot", order: "hot" });
-        expect(files(pages.posts)[1].options).toEqual({ sortDataPath: FILE, flairs: FLAIRS, sortName: "flaired", order: "flaired" });
+        expect(files(pages.posts)[0].options).toEqual({ sortDataPath: FILE, flairs: FLAIRS, order: "hot" });
+        expect(files(pages.posts)[1].options).toEqual({ sortDataPath: FILE, flairs: FLAIRS, order: "flaired" });
         expect(communityEdit({ settings: { challenges: [] } }, BOT, FILE, undefined, "removed-only")?.settings?.pages).toEqual(pages);
     });
 
@@ -111,7 +115,6 @@ describe("pageSettings", () => {
         expect(files(pages.replies)[0].options).toEqual({
             sortDataPath: FILE,
             flairs: FLAIRS,
-            sortName: "flaired-tree",
             layout: "tree",
             order: "best",
             nativeWeight: "1"
