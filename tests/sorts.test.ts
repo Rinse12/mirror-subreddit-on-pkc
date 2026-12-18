@@ -1,6 +1,7 @@
 import { mkdtempSync, writeFileSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import Logger from "@pkcprotocol/pkc-logger";
 import { validatePageSortFileFactory } from "@pkcprotocol/pkc-js/page-sorts";
 import { describe, expect, it } from "vitest";
 import hot from "../sorts/hot.js";
@@ -13,6 +14,8 @@ import { REMOVAL_FLAIRS, statusFlair } from "../src/content.js";
 import { FLAIRS_OPTION, validatePageSortSettings } from "@pkcprotocol/flair-page-sort";
 
 const NOW = 1793296000;
+// What pkc-js passes every factory
+const LOG = Logger({ namespace: "test:page-sort" });
 const ALL = [hot, mirroredRedditHot, redditNew, removedFirst, mirroredRedditBest];
 
 // Each test gets its own file: sort-data.js caches one map per path
@@ -35,14 +38,15 @@ const args = (cid: string, timestamp: number, votes = 0, flairs?: string[]) => (
 });
 
 const settings = (file: string, options: Record<string, string> = {}) => ({
-    pageSortSettings: { path: "x", options: { sortDataPath: file, nativeWeight: "1", ...options } }
+    pageSortSettings: { path: "x", options: { sortDataPath: file, nativeWeight: "1", ...options } },
+    log: LOG
 });
 
 describe("page sort files", () => {
     it("pass pkc-js's own validation", () => {
         const file = sortDataFile({});
         for (const factory of ALL) {
-            expect(() => validatePageSortFileFactory(factory as never, { name: "x" } as never)).not.toThrow();
+            expect(() => validatePageSortFileFactory(factory as never, { name: "x", log: LOG } as never)).not.toThrow();
             expect(() => factory(settings(file) as never).validatePageSortSettings!(settings(file) as never)).not.toThrow();
         }
     });
