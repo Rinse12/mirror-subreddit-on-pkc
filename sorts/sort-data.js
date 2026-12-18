@@ -1,42 +1,13 @@
-// Shared by the page sort files. The mirror daemon writes data/sort-data/<communityAddress>.json,
-// { "<cid>": { "score": number|null, "createdUtc": number, "status": "up"|"removed"|..., "removedBy": string|null,
-//   "flairedAt": number|null } } (flairedAt: when the daemon first saw the item gone, for the flaired order),
-// and each sort keeps it in memory, re-read every 60 s outside score(): score() is sync and gets no database.
+// Shared by the page sort files. The mirror daemon writes data/sort-data/<communityAddress>.jsonl, a log with one
+// ["<cid>", { "score": number|null, "createdUtc": number, "status": "up"|"removed"|..., "removedBy": string|null,
+//   "flairedAt": number|null }] per line (flairedAt: when the daemon first saw the item gone, for the flaired order).
+// @pkcprotocol/flair-page-sort reads it, for its own pages and for these sorts: one copy in memory per file, kept up to
+// date outside score(), which is sync and gets no database. The package is imported from the copy of its dist/ beside
+// this file (scripts/copy-flair-sort.js, and the daemon on the node), the one its pages are loaded from.
 // Plain JS because the community node import()s these files directly.
-import { readFileSync, promises as fs } from "node:fs";
+import { NATIVE_WEIGHT_OPTION, nativeVotes, nativeWeightOf, SORT_DATA_PATH_OPTION, sortData } from "./flair-page-sort/index.js";
 
-export const SORT_DATA_PATH_OPTION = "sortDataPath";
-export const NATIVE_WEIGHT_OPTION = "nativeWeight";
-const REFRESH_MS = 60_000;
-
-const caches = new Map();
-
-function parse(text) {
-    const data = JSON.parse(text);
-    return new Map(Object.entries(data && typeof data === "object" ? data : {}));
-}
-
-// The map for one file, shared by every sort that reads it. Loaded synchronously the first time (when the factory
-// runs, never inside score), then refreshed in the background. A missing or broken file leaves the last good map.
-export function sortData(path) {
-    // A sort without data (the flair filter on a community that isn't a mirror) scores from the entries alone
-    if (!path) return { map: new Map() };
-    let cache = caches.get(path);
-    if (!cache) {
-        cache = { map: new Map() };
-        try {
-            cache.map = parse(readFileSync(path, "utf8"));
-        } catch {}
-        const timer = setInterval(async () => {
-            try {
-                cache.map = parse(await fs.readFile(path, "utf8"));
-            } catch {}
-        }, REFRESH_MS);
-        timer.unref?.();
-        caches.set(path, cache);
-    }
-    return cache;
-}
+export { NATIVE_WEIGHT_OPTION, nativeVotes, nativeWeightOf, SORT_DATA_PATH_OPTION, sortData };
 
 export const optionInputs = [
     {
@@ -59,13 +30,6 @@ export function validatePageSortSettings({ pageSortSettings }) {
         throw new Error(`${NATIVE_WEIGHT_OPTION} must be a number, got "${weight}"`);
 }
 
-export const nativeWeightOf = (options) => {
-    const weight = Number(options?.[NATIVE_WEIGHT_OPTION] ?? "1");
-    return Number.isFinite(weight) ? weight : 1;
-};
-
-export const nativeVotes = (commentUpdate) => (commentUpdate?.upvoteCount ?? 0) - (commentUpdate?.downvoteCount ?? 0);
-
 // Reddit's hot: log10 of the score's size, signed, plus 1 per 12.5 h since Reddit's epoch
 export function redditHot(score, createdUtc) {
     const order = Math.log10(Math.max(Math.abs(score), 1));
@@ -73,7 +37,10 @@ export function redditHot(score, createdUtc) {
     return sign * order + (createdUtc - 1134028003) / 45000;
 }
 
-// What a sort knows about one comment: Reddit's data for mirrored ones, the native timestamp for the rest
+/**
+ * What a sort knows about one comment: Reddit's data for mirrored ones, the native timestamp for the rest
+ * @returns {import("../src/sort-data.js").SortDataEntry | undefined}
+ */
 export function entryOf(map, commentUpdate) {
     return commentUpdate?.cid ? map.get(commentUpdate.cid) : undefined;
 }

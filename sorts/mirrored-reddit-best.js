@@ -3,8 +3,8 @@
 import { bestScore } from "./reddit-best.js";
 import { optionInputs, SORT_DATA_PATH_OPTION, sortData, validatePageSortSettings } from "./sort-data.js";
 
-export default function mirroredRedditBest({ pageSortSettings }) {
-    const data = sortData(pageSortSettings.options?.[SORT_DATA_PATH_OPTION]);
+export default function mirroredRedditBest({ pageSortSettings, log }) {
+    const data = sortData(pageSortSettings.options?.[SORT_DATA_PATH_OPTION], log);
     return {
         sortName: "mirrored-reddit-best",
         description: "Replies by their Reddit score plus Bitsocial votes",

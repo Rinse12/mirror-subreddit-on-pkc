@@ -4,7 +4,7 @@ import { REMOVAL_FLAIRS } from "../src/content.js";
 import { communityDescription, communityEdit, hostedAddresses, pageSettings, publishAndWait, PublishRejected } from "../src/pkc.js";
 
 const BOT = "12D3KooWBot";
-const FILE = "/srv/mirror/data/sort-data/c.json";
+const FILE = "/srv/mirror/data/sort-data/c.jsonl";
 const question = { name: "question", options: { answer: "secret" } };
 
 type Entry = ReturnType<typeof pageSettings>["posts"][number];
@@ -128,7 +128,7 @@ describe("pageSettings", () => {
 
 describe("pageSettings on a remote node", () => {
     it("points every sort at the node's copy of the sort files", () => {
-        const pages = pageSettings("/root/subreddit-mirror/sort-data/c.json", "/root/subreddit-mirror/sorts");
+        const pages = pageSettings("/root/subreddit-mirror/sort-data/c.jsonl", "/root/subreddit-mirror/sorts");
         expect(files([...pages.posts, ...pages.replies]).map((p) => p.path)).toEqual([
             "/root/subreddit-mirror/sorts/hot.js",
             "/root/subreddit-mirror/sorts/flair-page-sort/index.js",

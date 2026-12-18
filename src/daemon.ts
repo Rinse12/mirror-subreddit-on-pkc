@@ -22,7 +22,7 @@ import {
     rpcLost
 } from "./pkc.js";
 import { localNodeFiles, type NodeFiles, remoteNodeFiles } from "./node-files.js";
-import { sortDataPath, writeSortData } from "./sort-data.js";
+import { sortDataOf, sortDataPath, SortDataWriter } from "./sort-data.js";
 import { openRpcTunnel } from "./tunnel.js";
 
 const MINUTE = 60_000;
@@ -197,16 +197,18 @@ export function tasksOf(mirror: Mirror, mirrorConfig: MirrorConfig, db: StateDb,
     if (mirrorConfig.backfillSince)
         tasks.push({ name: "backfill", everyMs: TICK_MS, background: true, run: () => mirror.backfill(BACKFILL_BATCH) });
     const address = db.mirror(mirror.key).communityAddress;
-    if (address && !DRY_RUN)
+    if (address && !DRY_RUN) {
+        const writer = new SortDataWriter(sortDataPath(config.dataDir, address));
         tasks.push({
             name: "sort data",
             everyMs: 5 * MINUTE,
             run: async () => {
-                const file = sortDataPath(config.dataDir, address);
-                await writeSortData(db, mirror.key, file);
-                await nodeFiles.pushSortData(file, address);
+                await writer.write(sortDataOf(db, mirror.key));
+                // Also when nothing changed: an earlier push may have failed
+                await nodeFiles.pushSortData(writer.file, address);
             }
         });
+    }
     return tasks;
 }
 

@@ -8,6 +8,7 @@
         "node": ">=22"
     },
     "scripts": {
+        "postinstall": "node scripts/copy-flair-sort.js",
         "start": "tsx src/daemon.ts",
         "create-signer": "tsx scripts/create-signer.ts",
         "republish": "tsx scripts/republish.ts",

@@ -9,7 +9,7 @@ import mirroredRedditBest from "../sorts/mirrored-reddit-best.js";
 import mirroredRedditHot from "../sorts/mirrored-reddit-hot.js";
 import redditNew from "../sorts/new.js";
 import removedFirst from "../sorts/removed-first.js";
-import { redditHot } from "../sorts/sort-data.js";
+import { redditHot, sortData } from "../sorts/sort-data.js";
 import { REMOVAL_FLAIRS, statusFlair } from "../src/content.js";
 import { FLAIRS_OPTION, validatePageSortSettings } from "@pkcprotocol/flair-page-sort";
 
@@ -18,10 +18,11 @@ const NOW = 1793296000;
 const LOG = Logger({ namespace: "test:page-sort" });
 const ALL = [hot, mirroredRedditHot, redditNew, removedFirst, mirroredRedditBest];
 
-// Each test gets its own file: sort-data.js caches one map per path
+// Each test gets its own file: the loader caches one map per path
 function sortDataFile(data: Record<string, unknown>) {
-    const file = path.join(mkdtempSync(path.join(os.tmpdir(), "sort-data-")), "c.json");
-    writeFileSync(file, JSON.stringify(data));
+    const file = path.join(mkdtempSync(path.join(os.tmpdir(), "sort-data-")), "c.jsonl");
+    const lines = [{ generation: "a" }, ...Object.entries(data)].map((line) => `${JSON.stringify(line)}\n`);
+    writeFileSync(file, lines.join(""));
     return file;
 }
 
@@ -112,6 +113,16 @@ describe("removed-first", () => {
         const s = (cid: string) => score(args(cid, NOW) as never) as number;
         expect(s("QmRemoved")).toBeGreaterThan(s("QmUp"));
         expect(s("QmDeleted")).toBeLessThan(s("QmUp"));
+    });
+});
+
+describe("the sort data file", () => {
+    it("is read once for the mirror's own sorts and the flair filter's pages", async () => {
+        const file = sortDataFile({ QmA: { score: 1, createdUtc: NOW, status: "up" } });
+        const log = LOG as never;
+        // The modules the node loads: sorts/*.js, and the flair filter from the copy beside them
+        const fromFilter = await import("../sorts/flair-page-sort/index.js");
+        expect(sortData(file, log)).toBe(fromFilter.sortData(file, log));
     });
 });
 

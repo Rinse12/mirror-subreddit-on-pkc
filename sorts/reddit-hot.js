@@ -19,8 +19,8 @@ export const hotScore = (map, { comment, commentUpdate, options }) => {
 };
 
 export function redditHotSort(sortName) {
-    return function ({ pageSortSettings }) {
-        const data = sortData(pageSortSettings.options?.[SORT_DATA_PATH_OPTION]);
+    return function ({ pageSortSettings, log }) {
+        const data = sortData(pageSortSettings.options?.[SORT_DATA_PATH_OPTION], log);
         return {
             sortName,
             description: "Reddit's hot order, from the Reddit score of mirrored posts plus Bitsocial votes",
